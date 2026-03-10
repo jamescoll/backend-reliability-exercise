@@ -4,6 +4,12 @@ import { nowIso } from "../utils/time.js";
 export class ProcessedEventsRepository {
   constructor(private readonly db: Database.Database) {}
 
+  has(eventId: string): boolean {
+    return (
+      this.db.prepare("SELECT 1 FROM processed_events WHERE event_id = ?").get(eventId) !== undefined
+    );
+  }
+
   save(eventId: string, orderId: string): void {
     this.db
       .prepare(

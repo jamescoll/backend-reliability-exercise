@@ -19,7 +19,7 @@ export class FailedEventsRepository {
     const id = newId();
     this.db
       .prepare(
-        `INSERT INTO failed_events(id, event_id, order_id, payload_json, failure_reason, created_at, replayed_at)
+        `INSERT OR IGNORE INTO failed_events(id, event_id, order_id, payload_json, failure_reason, created_at, replayed_at)
          VALUES(?, ?, ?, ?, ?, ?, NULL)`
       )
       .run(id, eventId, orderId, payloadJson, failureReason, nowIso());

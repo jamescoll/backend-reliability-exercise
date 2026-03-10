@@ -13,11 +13,11 @@ export class OrdersRepository {
         `INSERT INTO orders(order_id, status, amount, currency, last_event_id, created_at, updated_at)
          VALUES(@order_id, @status, @amount, @currency, @last_event_id, @created_at, @updated_at)
          ON CONFLICT(order_id) DO UPDATE SET
-           status=excluded.status,
-           amount=excluded.amount,
-           currency=excluded.currency,
-           last_event_id=excluded.last_event_id,
-           updated_at=excluded.updated_at`
+           status = CASE WHEN orders.status IN ('fulfilled','failed') THEN orders.status ELSE excluded.status END,
+           amount = excluded.amount,
+           currency = excluded.currency,
+           last_event_id = CASE WHEN orders.status IN ('fulfilled','failed') THEN orders.last_event_id ELSE excluded.last_event_id END,
+           updated_at = CASE WHEN orders.status IN ('fulfilled','failed') THEN orders.updated_at ELSE excluded.updated_at END`
       )
       .run({
         order_id: event.orderId,
