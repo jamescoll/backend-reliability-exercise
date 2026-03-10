@@ -66,16 +66,16 @@ describe("failed-events and replay", () => {
     expect(replayResponse.json().failedEventId).toBe(first.id);
   });
 
-  it("does not double-fulfill when replaying an event that was already fulfilled", async () => {
-    // failOncePerOrder: attempt 1 fails (records a failed_events entry),
-    // attempt 2 succeeds — so the event IS fulfilled inside the original call.
-    // Replaying that failed_events record must be a no-op.
+  it("does not create a failed_events record when the event ultimately succeeds after a retry", async () => {
+    // failOncePerOrder: attempt 1 fails, attempt 2 succeeds.
+    // failed_events is only inserted after ALL retries are exhausted, so a
+    // transient failure that ultimately succeeds must not leave a phantom record.
     const setup = await createTestApp("failOncePerOrder");
     cleanup = setup.cleanup;
 
     const payload = {
-      eventId: "evt-replay-guard",
-      orderId: "ord-replay-guard",
+      eventId: "evt-no-phantom",
+      orderId: "ord-no-phantom",
       occurredAt: new Date().toISOString(),
       amount: 1000,
       currency: "USD"
@@ -87,22 +87,12 @@ describe("failed-events and replay", () => {
       payload
     });
     expect(res.statusCode).toBe(202);
-    // Event ultimately fulfilled (with one retry)
+    expect(res.json().status).toBe("accepted_with_warnings");
     expect(setup.getFulfilledCount(payload.orderId)).toBe(1);
 
-    // A failed_events record exists from the first-attempt failure
+    // No failed_events record — the event was ultimately fulfilled
     const failedEvents = await setup.app.inject({ method: "GET", url: "/failed-events" });
-    expect(failedEvents.json().length).toBeGreaterThan(0);
-    const record = failedEvents.json()[0];
-
-    // Replaying must return already_processed and must NOT call fulfillShipment again
-    const replayRes = await setup.app.inject({
-      method: "POST",
-      url: `/replay/${record.id}`
-    });
-    expect(replayRes.statusCode).toBe(200);
-    expect(replayRes.json().result.status).toBe("already_processed");
-    expect(setup.getFulfilledCount(payload.orderId)).toBe(1);
+    expect(failedEvents.json().length).toBe(0);
   });
 
   it("does not create duplicate failed_events rows on replay failure", async () => {
@@ -130,5 +120,57 @@ describe("failed-events and replay", () => {
     const after = await setup.app.inject({ method: "GET", url: "/failed-events" });
     const countAfter = after.json().filter((e: { eventId: string }) => e.eventId === payload.eventId).length;
     expect(countAfter).toBe(1);
+  });
+
+  it("marks order as failed (not processing) after all retries are exhausted", async () => {
+    const setup = await createTestApp("alwaysFail");
+    cleanup = setup.cleanup;
+
+    const payload = {
+      eventId: "evt-fail-status",
+      orderId: "ord-fail-status",
+      occurredAt: new Date().toISOString(),
+      amount: 500,
+      currency: "USD"
+    };
+
+    await setup.app.inject({ method: "POST", url: "/events/order-paid", payload });
+
+    const order = await setup.app.inject({ method: "GET", url: `/orders/${payload.orderId}` });
+    expect(order.statusCode).toBe(200);
+    // Order must be "failed", not stuck in "processing"
+    expect(order.json().status).toBe("failed");
+  });
+
+  it("updates failureReason on failed_events when replay also fails", async () => {
+    // The fake client alternates error types by attempt count (odd → server_error,
+    // even → timeout). The initial call exhausts 3 attempts ending on server_error;
+    // the replay exhausts 3 more ending on timeout. The record should reflect the
+    // most recent reason so operators see current diagnostic information.
+    const setup = await createTestApp("alwaysFail");
+    cleanup = setup.cleanup;
+
+    const payload = {
+      eventId: "evt-reason-update",
+      orderId: "ord-reason-update",
+      occurredAt: new Date().toISOString(),
+      amount: 500,
+      currency: "USD"
+    };
+
+    await setup.app.inject({ method: "POST", url: "/events/order-paid", payload });
+
+    const before = await setup.app.inject({ method: "GET", url: "/failed-events" });
+    const record = before.json().find((e: { eventId: string }) => e.eventId === payload.eventId);
+    expect(record).toBeDefined();
+    const originalReason = record.failureReason;
+
+    await setup.app.inject({ method: "POST", url: `/replay/${record.id}` });
+
+    const after = await setup.app.inject({ method: "GET", url: "/failed-events" });
+    const updated = after.json().find((e: { eventId: string }) => e.eventId === payload.eventId);
+    expect(updated).toBeDefined();
+    // Reason must reflect the replay's final error, not the original call's error
+    expect(updated.failureReason).not.toBe(originalReason);
   });
 });

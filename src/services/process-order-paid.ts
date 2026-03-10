@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { OrderPaidEvent } from "../domain/events.js";
 import { withLogContext } from "../utils/logger.js";
-import { FakeFulfillmentClient, FakeFulfillmentError } from "../clients/fake-fulfillment-client.js";
+import { FakeFulfillmentClient } from "../clients/fake-fulfillment-client.js";
 import { DeliveryAttemptsRepository } from "../repositories/delivery-attempts-repository.js";
 import { FailedEventsRepository } from "../repositories/failed-events-repository.js";
 import { OrdersRepository } from "../repositories/orders-repository.js";
@@ -98,22 +98,17 @@ export async function processOrderPaid(
       });
 
       logger.warn(`Downstream attempt ${attempt} failed: ${lastError}`);
-
-      if (attempt === 1) {
-        deps.failedEventsRepository.insert(event.eventId, event.orderId, JSON.stringify(event), lastError);
-      }
-
-      if (error instanceof FakeFulfillmentError && error.kind === "timeout") {
-        continue;
-      }
+      // All transient errors (timeout, server_error) are retried up to maxAttempts.
     }
   }
 
+  // All retry attempts exhausted. Record the failure and unconditionally mark the
+  // order as failed — including when the last error was a timeout. Leaving the
+  // order in "processing" indefinitely is worse than marking it failed; the
+  // failed_events record provides a recovery path via /replay.
+  deps.failedEventsRepository.insert(event.eventId, event.orderId, JSON.stringify(event), lastError);
   deps.metrics.incrementFailed();
-
-  if (!lastError.includes("timeout")) {
-    deps.ordersRepository.updateStatus(event.orderId, "failed", event.eventId);
-  }
+  deps.ordersRepository.updateStatus(event.orderId, "failed", event.eventId);
 
   return {
     ok: false,

@@ -79,4 +79,10 @@ export class FailedEventsRepository {
   markReplayed(id: string): void {
     this.db.prepare("UPDATE failed_events SET replayed_at = ? WHERE id = ?").run(nowIso(), id);
   }
+
+  updateFailureReason(eventId: string, reason: string): void {
+    this.db
+      .prepare("UPDATE failed_events SET failure_reason = ? WHERE event_id = ?")
+      .run(reason, eventId);
+  }
 }
