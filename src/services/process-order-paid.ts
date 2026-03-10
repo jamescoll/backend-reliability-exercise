@@ -12,7 +12,7 @@ import { MetricsService } from "./metrics.js";
 export type ProcessOrderPaidResult =
   | {
       ok: true;
-      status: "fulfilled" | "accepted_with_warnings";
+      status: "fulfilled" | "accepted_with_warnings" | "already_processed";
       orderId: string;
       eventId: string;
       message: string;
@@ -42,6 +42,18 @@ export async function processOrderPaid(
   event: OrderPaidEvent
 ): Promise<ProcessOrderPaidResult> {
   const logger = withLogContext(deps.logger, event.eventId, event.orderId);
+
+  if (deps.processedEventsRepository.has(event.eventId)) {
+    logger.info("Duplicate eventId detected — skipping processing");
+    return {
+      ok: true,
+      status: "already_processed",
+      orderId: event.orderId,
+      eventId: event.eventId,
+      message: "Event already processed"
+    };
+  }
+
   deps.metrics.incrementAccepted();
 
   deps.ordersRepository.upsertReceived(event);

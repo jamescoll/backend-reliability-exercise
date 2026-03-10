@@ -18,6 +18,21 @@ export async function replayFailedEvent(
     return null;
   }
 
+  // Guard: already successfully replayed — don't re-process
+  if (failed.replayedAt !== null) {
+    const payload = JSON.parse(failed.payloadJson) as OrderPaidEvent;
+    return {
+      failedEventId,
+      result: {
+        ok: true,
+        status: "already_processed",
+        orderId: payload.orderId,
+        eventId: payload.eventId,
+        message: "Event was already successfully replayed"
+      }
+    };
+  }
+
   const payload = JSON.parse(failed.payloadJson) as OrderPaidEvent;
   const result = await processOrderPaid(processingDependencies, payload);
 

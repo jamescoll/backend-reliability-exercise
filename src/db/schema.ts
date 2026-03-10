@@ -19,7 +19,7 @@ export const schemaSql: string[] = [
   )`,
   `CREATE TABLE IF NOT EXISTS failed_events (
     id TEXT PRIMARY KEY,
-    event_id TEXT NOT NULL,
+    event_id TEXT NOT NULL UNIQUE,
     order_id TEXT NOT NULL,
     payload_json TEXT NOT NULL,
     failure_reason TEXT NOT NULL,
