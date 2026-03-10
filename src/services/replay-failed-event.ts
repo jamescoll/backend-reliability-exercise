@@ -38,6 +38,10 @@ export async function replayFailedEvent(
 
   if (result.ok) {
     failedEventsRepository.markReplayed(failedEventId);
+  } else {
+    // Update the record with the most recent failure reason so operators always
+    // see current diagnostic information when reviewing /failed-events.
+    failedEventsRepository.updateFailureReason(payload.eventId, result.reason);
   }
 
   return {
