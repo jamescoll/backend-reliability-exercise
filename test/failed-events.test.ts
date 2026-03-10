@@ -36,7 +36,7 @@ describe("failed-events and replay", () => {
     expect(failedEvents.json().length).toBeGreaterThan(0);
   });
 
-  it("replays a failed event by id", async () => {
+  it("replays a failed event by id and order remains failed when downstream is still down", async () => {
     const setup = await createTestApp("alwaysFail");
     cleanup = setup.cleanup;
 
@@ -48,11 +48,7 @@ describe("failed-events and replay", () => {
       currency: "USD"
     };
 
-    await setup.app.inject({
-      method: "POST",
-      url: "/events/order-paid",
-      payload
-    });
+    await setup.app.inject({ method: "POST", url: "/events/order-paid", payload });
 
     const failedEvents = await setup.app.inject({ method: "GET", url: "/failed-events" });
     const first = failedEvents.json()[0];
@@ -64,6 +60,23 @@ describe("failed-events and replay", () => {
 
     expect(replayResponse.statusCode).toBe(200);
     expect(replayResponse.json().failedEventId).toBe(first.id);
+    // Replay also fails because downstream is always down — order stays failed
+    expect(replayResponse.json().result.ok).toBe(false);
+    const order = await setup.app.inject({ method: "GET", url: `/orders/${payload.orderId}` });
+    expect(order.json().status).toBe("failed");
+  });
+
+  it("returns 404 when replaying an unknown failed-event id", async () => {
+    const setup = await createTestApp("success");
+    cleanup = setup.cleanup;
+
+    const response = await setup.app.inject({
+      method: "POST",
+      url: "/replay/does-not-exist"
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json().status).toBe("not_found");
   });
 
   it("does not create a failed_events record when the event ultimately succeeds after a retry", async () => {

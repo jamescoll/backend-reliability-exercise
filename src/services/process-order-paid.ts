@@ -54,6 +54,21 @@ export async function processOrderPaid(
     };
   }
 
+  // Order-level guard: a second event with a different eventId for an already
+  // fulfilled order must not re-enter the processing pipeline. The event-level
+  // has() check above only catches exact eventId duplicates.
+  const existingOrder = deps.ordersRepository.getByOrderId(event.orderId);
+  if (existingOrder?.status === "fulfilled") {
+    logger.info("Order already fulfilled — skipping processing");
+    return {
+      ok: true,
+      status: "already_processed",
+      orderId: event.orderId,
+      eventId: event.eventId,
+      message: "Order already fulfilled"
+    };
+  }
+
   deps.metrics.incrementAccepted();
 
   deps.ordersRepository.upsertReceived(event);
